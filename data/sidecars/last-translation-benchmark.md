@@ -26,8 +26,8 @@ claims:
 - id: frontier-pass-rate
   kind: result
   text: On LTBv1-eval, the best model, Gemini 3.1 Pro, passes all verification rules on only
-    37.4% to 43.8% of examples depending on the verifier LLM. GPT-5.6 Sol is second at 28.1%
-    to 36.1%.
+    37.3% to 43.7% of examples depending on the verifier LLM. GPT-5.6 Sol is second at 28.2%
+    to 36.2%.
   scope: 911 text-only LTBv1-eval examples in blind mode, scored by 6 verifier LLMs; examples
     a model cannot translate for lack of language support are excluded.
   evidence: Section 3.2
@@ -35,23 +35,23 @@ claims:
   kind: result
   text: The difficulty of the Last Translation Benchmark is not limited to the models examples
     were filtered against. 19 of the 29 evaluated models were never shown to contributors,
-    and GPT-5.6 Luna among them passes only 15.4% to 22.9% of LTBv1-eval.
+    and GPT-5.6 Luna among them passes only 15.4% to 23.0% of LTBv1-eval.
   scope: Up to 10 models were shown on the contributor platform; the 29-model evaluation uses
     the same 6 verifiers on LTBv1-eval.
   evidence: Section 3.2
 - id: judges-rate-failures-good
   kind: result
-  text: Generic LLM judges score Gemini 3.1 Pro translations on LTBv1-eval at 72.1 to 95.4
-    out of 100, the rubric's good or very good bands. Rule-based verifiers pass at most 43.8%
+  text: Generic LLM judges score Gemini 3.1 Pro translations on LTBv1-eval at 72.2 to 95.3
+    out of 100, the rubric's good or very good bands. Rule-based verifiers pass at most 43.7%
     of them.
   scope: Judges are the same 6 LLMs prompted with a cESA-style 0 to 100 rubric in which 65
-    to 80 means good; the 95.4 comes from Gemini 3.1 Pro judging its own output.
+    to 80 means good; the 95.3 comes from Gemini 3.1 Pro judging its own output.
   evidence: Section 3.2
 - id: rules-in-prompt
   kind: result
   text: Showing LLM translators the human-written verification rules raises the verifier pass
-    rate on the Last Translation Benchmark from 7.2% to 89.8%. Rules the LLMs generate for
-    themselves raise it only to 12.9%.
+    rate on the Last Translation Benchmark from 7.3% to 89.8%. Rules the LLMs generate for
+    themselves raise it only to 13.0%.
   scope: Averaged over LLM translators on LTBv1-eval, in the oracle setting where the rules
     are privileged information not available to a real translation system.
   evidence: Table 3
@@ -59,14 +59,14 @@ claims:
   kind: result
   text: Standard translation metrics do not register the gain from giving LLM translators
     the verification rules. 2 of the 5 automatic metrics score the rule-informed translations
-    lower, while the verifier pass rate rises from 7.2% to 89.8%.
+    lower, while the verifier pass rate rises from 7.3% to 89.8%.
   scope: MetricX 24, MetricX QE 24, Comet 22, Comet QE 22 and ChrF, averaged over LLM translators
     on LTBv1-eval with the human translation as reference where needed.
   evidence: Table 3
 - id: verifier-ranking-stable
   kind: result
   text: Model rankings from verification rules are stable across the choice of verifier LLM,
-    with an average Kendall tau of 86.9, against 72.0 for generic LLM judges and 35.1 for
+    with an average Kendall tau of 86.9, against 72.1 for generic LLM judges and 35.0 for
     automatic metrics.
   scope: Pairwise ranking similarity within each evaluation approach over the models on LTBv1-eval,
     using the 6 verifier or judge LLMs and 5 metrics.
@@ -82,7 +82,7 @@ claims:
 - id: self-bias
   kind: result
   text: LLMs used as generic translation judges favour their own translations far more than
-    when they act as rule verifiers. Gemma 4 shows 27.6% self-bias as a judge but 8.9% as
+    when they act as rule verifiers. Gemma 4 shows 27.7% self-bias as a judge but 9.0% as
     a verifier.
   scope: 6 LLMs, self-bias being self-ranking minus the average ranking by other models; Gemini
     3.1 Pro instead shows negative self-bias in both roles (-8.3% judge, -8.9% verifier).
@@ -97,16 +97,16 @@ claims:
   evidence: Section 3.2
 - id: dataset-size
   kind: result
-  text: LTBv1 contains 3456 accepted examples spanning 109 languages, contributed by 260 people
-    from 177 institutions. 94% of examples are text, and 13% involve neither English source
+  text: LTBv1 contains 3456 accepted examples spanning 109 languages, contributed by 307 people
+    from 207 institutions. 95% of examples are text, and 13% involve neither English source
     nor English target.
   scope: Contributions collected May to September 1st 2026; 73% translate into English and
     14% out of English; the evaluation subset LTBv1-eval has 911 text-only examples.
   evidence: Section 3; Table 1
 - id: difficulty-taxonomy
   kind: result
-  text: The most frequent difficulty labels in LTBv1 are metaphor (1086 examples), cultural
-    artifact (986) and polysemy (948). Less-benchmarked challenges also appear, including
+  text: The most frequent difficulty labels in LTBv1 are metaphor (1082 examples), cultural
+    artifact (986) and polysemy (946). Less-benchmarked challenges also appear, including
     internet cultural artifacts (152) and meta-reasoning (83).
   scope: Multi-label tags on all LTBv1 examples, assigned by an LLM after 2 linguists built
     the taxonomy inductively on a subset; tags are not exhaustive.

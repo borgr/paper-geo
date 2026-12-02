@@ -68,7 +68,9 @@ MIN_CHARS = 4000
 #       length on the two renderings that were then thrown away)
 #   v3  keep the appendices, which the reference-cutting had been discarding along with
 #       the bibliography -- 36% of tinyBenchmarks, tables included
-EXTRACTOR = 3
+#   v4  keep a figure that follows inline math: a table cell `$<$0.001` unescaped to a bare
+#       `<` before tags were stripped, so `< 0.001</td>` read as one tag and the number went
+EXTRACTOR = 4
 
 # A PDF is held to a much lower bar, because the stub problem is specific to HTML: a
 # response whose first bytes are %PDF- *is* the document, so a short one is a short
@@ -102,9 +104,13 @@ def _collapse_math(m: re.Match) -> str:
     notation arrives tripled and unreadable -- 44% of one measured paper's extracted
     text was this. The `alttext` attribute holds the TeX on its own, which is both
     shorter and the version a reader can actually follow.
+
+    Left escaped: `html_to_text` unescapes once, after tags are stripped. Unescaping here
+    turns an alttext of `&lt;` into a bare `<` that the tag pass then reads as the start of
+    a tag running to the next `>` -- taking the `0.001` of a `< 0.001` cell with it.
     """
     a = _ALTTEXT.search(m.group(0)[:400])
-    return f" {_html.unescape(a.group(1))} " if a else " "
+    return f" {a.group(1)} " if a else " "
 
 
 _BIB_OPEN = re.compile(r'<section[^>]*class="[^"]*ltx_bibliography[^"]*"[^>]*>', re.I)

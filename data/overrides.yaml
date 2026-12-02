@@ -235,8 +235,10 @@ fulltext_source:
     "https://ar5iv.labs.arxiv.org/html/2507.02850"
   pretraining-language-models-for-diachronic-linguistic-change:
     "https://ar5iv.labs.arxiv.org/html/2504.05523"
+  # Versioned, not ar5iv: ar5iv serves v1 (Appendix A.1/D.2) and the sidecar was redrafted
+  # against v2, where the same appendices are B.1/E.2.
   a-latent-variable-framework-for-scaling-laws-in-large-langua:
-    "https://ar5iv.labs.arxiv.org/html/2512.06553"
+    "https://arxiv.org/html/2512.06553v2"
   # ar5iv renders about half of this one -- 40,608 characters against the PDF's 75,958 --
   # and the half it drops holds the counts four claims cite.
   the-future-of-open-human-feedback: "https://arxiv.org/pdf/2408.16961"

@@ -160,8 +160,8 @@ def step_validate(cfg, args) -> None:
     """Fail loudly on a malformed hand edit or a bad model proposal.
 
     Fixes the corpus sizes stated in the docs rather than reporting them -- one new paper made
-    seven prose sentences wrong at once. The three sentences whose count feeds a sum are still
-    only reported, because there the arithmetic has to be redone by someone who can read it.
+    seven prose sentences wrong at once. The three sentences whose count feeds a sum get the sum
+    recomputed with it, so a corpus that only grew never turns the run red.
 
     The only step that can stop the run, and only on a structural failure: `render` and
     `worklist` both read `data/` and present it, so a schema violation or a dangling claim id

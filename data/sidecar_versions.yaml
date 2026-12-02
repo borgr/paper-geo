@@ -66,7 +66,7 @@ drafted_against:
   knowledge-is-a-region-in-weight-space-for-fine-tuned-languag: 3
   label-efficient-model-selection-for-text-generation: 3
   label-sleuth-from-unlabeled-text-to-a-classifier-in-a-few-ho: 2
-  last-translation-benchmark: 2
+  last-translation-benchmark: 3
   learning-to-combine-grammatical-error-corrections: 1
   let-s-agree-to-agree-neural-networks-share-classification-or: 7
   livexiv-a-multi-modal-live-benchmark-based-on-arxiv-papers-c: 4
@@ -312,7 +312,7 @@ framed_at:
     'on': '2026-10-30'
     citations: 22
   last-translation-benchmark:
-    'on': '2026-10-30'
+    'on': '2026-12-02'
     citations: 0
   learning-to-combine-grammatical-error-corrections:
     'on': '2026-10-30'

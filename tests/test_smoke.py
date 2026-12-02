@@ -5043,9 +5043,10 @@ class TestAddingAPinRefetchesTheTextUnderIt(unittest.TestCase):
     """
 
     def _cached(self, d, source, extra=None):
+        import fulltext
         with open(os.path.join(d, "_t_pin.txt"), "w", encoding="utf-8") as f:
             f.write("1 Introduction " + "content " * 900)
-        rec = {"source": source, "chars": 7214, "extractor": 3}
+        rec = {"source": source, "chars": 7214, "extractor": fulltext.EXTRACTOR}
         rec.update(extra or {})
         with open(os.path.join(d, "sources.json"), "w", encoding="utf-8") as f:
             json.dump({"_t_pin": rec}, f)

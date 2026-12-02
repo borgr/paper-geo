@@ -19,6 +19,7 @@ from __future__ import annotations
 
 import argparse
 import base64
+import json
 import os
 import re
 import sys
@@ -171,6 +172,11 @@ _OWNED = ("description", "topics", "declined_topics", "homepage", "kind",
 # archiving code that a paper already covers. These have no paper to split from.
 ZENODO_KINDS = {"tool", "guide"}
 
+# Read from the schema rather than restated, so the seed in `phase_propose` and the check in
+# `validate.py` cannot disagree about what fits.
+with open(os.path.join(ROOT, "schema", "repos.schema.json"), encoding="utf-8") as _f:
+    DESCRIPTION_MAX = json.load(_f)["$defs"]["repo"]["properties"]["description"]["maxLength"]
+
 
 def zenodo_candidates(cfg) -> tuple[str, int]:
     """Repos worth a Zenodo DOI, which is a narrower set than "repos".
@@ -253,7 +259,13 @@ def phase_propose(cfg) -> None:
         p = linked.get(name)
         if p:
             entry["paper_slug"] = p["slug"]
-        entry.setdefault("description", r["description"])
+        # GitHub's own description seeds a new entry only when it fits the schema's 160
+        # characters. A longer one is a schema error that stops the whole scheduled run (a
+        # 198-character one did, three months running); left empty, the repo is listed as
+        # needing a description and `propose_topics.py` writes one that fits.
+        if "description" not in entry:
+            d = r["description"]
+            entry["description"] = d if d and len(d) <= DESCRIPTION_MAX else None
         entry.setdefault("topics", [])
         entry.setdefault("homepage", r["homepage"] or
                          (f"{site}/papers/{p['slug']}/" if p else None))

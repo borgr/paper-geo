@@ -1659,18 +1659,21 @@ def check_claim_evidence(entries: list[tuple[str, dict]]) -> tuple[list[str], li
 # merges a duplicate or picks up a paper.
 #
 # A reword breaks this check rather than silently disabling it: the fix is to update the
-# sentence or update this list, and either way somebody has looked. Lines whose arithmetic
-# derives from the count are marked -- swapping the number without redoing the sum
-# produces a confidently wrong page.
+# sentence or update this list, and either way somebody has looked. A line whose arithmetic
+# derives from the count carries the whole sum in its template, so `--fix-counts` rewrites
+# the result with the count -- swapping only the count would make a confidently wrong page,
+# and leaving it as an error failed three scheduled runs in a row on nothing but growth.
 DOC_COUNTS = (
     ("README.md", "corpus ({papers} papers, {repos} repos)", ""),
     ("SKILL.md", "{papers} papers and {repos} repos", ""),
     ("SKILL.md", "Only 1 of {repos} repos maps", ""),
     ("docs/RULES.md", "1 of {repos} repos maps to a paper", ""),
     ("docs/EVIDENCE.md", "unanswerable at {papers} papers", ""),
-    ("docs/EVIDENCE.md", "~{papers} papers × 6 questions", "recompute the question total"),
-    ("docs/EVIDENCE.md", "~{papers} papers × ~4 months", "recompute the paper-months"),
-    ("docs/EVIDENCE.md", "sidecars for {papers} papers", "recompute the hours"),
+    ("docs/EVIDENCE.md",
+     "~{papers} papers × 6 questions ≈ {questions} questions, ~{per_arm} per arm", ""),
+    ("docs/EVIDENCE.md",
+     "~{papers} papers × ~4 months × half coverage ≈ {paper_months} paper-months", ""),
+    ("docs/EVIDENCE.md", "sidecars for {papers} papers (~{hours} hours)", ""),
     ("RUN.md", "{unlabelled} of {repos} repos", ""),
 )
 
@@ -1734,20 +1737,18 @@ def count_pattern(template: str) -> re.Pattern:
     Built from the template rather than written twice, so the pattern cannot drift
     from the string the check looks for.
     """
-    parts = re.split(r"(\{papers\}|\{repos\}|\{unlabelled\})", template)
-    return re.compile("".join(r"\d+" if p.startswith("{") else re.escape(p)
+    parts = re.split(r"(\{\w+\})", template)
+    return re.compile("".join(r"\d[\d,]*" if p.startswith("{") else re.escape(p)
                               for p in parts))
 
 
 def check_doc_counts(papers: list[dict], repos: list[dict], fix: bool = False) -> list[str]:
     """Catch a doc that still states an old corpus size. See DOC_COUNTS.
 
-    With `fix`, rewrites the number in place for the lines that carry nothing but the
-    count -- a new paper is a fact about the corpus, and retyping it in seven files is
-    the kind of chore that gets skipped until the docs are wrong. The lines marked with
-    a note are left as errors on purpose: their number feeds an arithmetic result on the
-    same line, so substituting it without redoing the sum is how a page becomes
-    confidently wrong.
+    With `fix`, rewrites the sentence in place -- a new paper is a fact about the corpus,
+    and retyping it in seven files is the kind of chore that gets skipped until the docs
+    are wrong. Where the count feeds a sum on the same line, the sum is part of the
+    template and is recomputed here, so the count and its result cannot disagree.
     """
     # `unlabelled` is how many repos carry labels nobody has read. RUN.md §11 argues from
     # that number -- publishing unreviewed model text is worth it *because* the alternative
@@ -1757,6 +1758,11 @@ def check_doc_counts(papers: list[dict], repos: list[dict], fix: bool = False) -
                                 if not r.get("reviewed") and not r.get("skip"))}
     if not counts["papers"] or not counts["repos"]:
         return []            # a failed read is already reported by the schema pass
+    # The sums EVIDENCE.md derives from the corpus size: six questions a paper, half of them
+    # per arm; four months at half coverage; ten minutes of sidecar writing a paper.
+    n = counts["papers"]
+    counts.update(questions=n * 6, per_arm=n * 3, paper_months=n * 2,
+                  hours=round(n * 10 / 60))
     errs = []
     for fname, template, note in DOC_COUNTS:
         path = os.path.join(ROOT, fname)
@@ -1790,8 +1796,8 @@ def main() -> None:
     ap.add_argument("--strict", action="store_true",
                     help="exit non-zero on any problem (use in CI)")
     ap.add_argument("--fix-counts", action="store_true",
-                    help="rewrite the corpus sizes stated in the docs (not the "
-                         "lines whose number feeds a sum -- those stay errors)")
+                    help="rewrite the corpus sizes stated in the docs, and the sums "
+                         "derived from them")
     args = ap.parse_args()
 
     have_js = True
