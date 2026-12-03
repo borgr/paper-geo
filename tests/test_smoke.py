@@ -1658,6 +1658,191 @@ class TestAGateThatRejectedNothingSaysNothing(unittest.TestCase):
                           f"{rel} no longer reads the file, so check what does")
 
 
+class TestAProceedingsVolumeIsNotAPaper(unittest.TestCase):
+    """Semantic Scholar lists whole proceedings volumes on the author page.
+
+    Each came with 442-500 "authors" scraped from the volume's pages, your name among
+    them whenever a paper inside cites you, so the name check passed them. Four reached
+    the site as canonical paper pages and the worklist, which asked the author to
+    download each volume as "your" PDF.
+    """
+
+    CFG = {"identity": {"name_variants": ["Leshem Choshen", "L. Choshen"]}}
+
+    def _gate(self, papers, ov=None):
+        sys.path.insert(0, os.path.join(ROOT, "scripts"))
+        import collect
+        d = tempfile.mkdtemp()
+        self.addCleanup(shutil.rmtree, d, True)
+        with mock.patch.object(collect, "BUILD", d):
+            kept, rejected = collect.authorship_gate(papers, self.CFG, ov or {})
+        return collect, kept, rejected
+
+    def _vol(self, **kw):
+        return {"title": "Proceedings of the 5th Workshop on Structured Prediction "
+                         "for NLP (SPNLP 2021)", "key": None, "only_in_s2": True,
+                "arxiv": None, "authors": ["Zornitsa Kozareva", "Leshem Choshen"]
+                + [f"Scraped Name{i}" for i in range(60)], **kw}
+
+    def test_an_s2_volume_naming_you_is_rejected_as_a_volume(self):
+        c, kept, rejected = self._gate([self._vol()])
+        self.assertEqual(([], 1), (kept, len(rejected)))
+        self.assertIn("proceedings volume", c.reject_confidence(rejected[0]))
+
+    def test_a_volume_you_edited_is_rejected_as_a_volume_not_as_someone_else_s(self):
+        """The bibliography lists an edited volume with `editor` and no `author`."""
+        c, kept, rejected = self._gate([self._vol(only_in_s2=False, key="ed2026",
+                                                  authors=[])])
+        self.assertEqual(([], 1), (kept, len(rejected)))
+        self.assertIn("proceedings volume", c.reject_confidence(rejected[0]))
+
+    def test_a_venue_titled_bib_record_with_you_as_author_is_kept(self):
+        _, kept, _ = self._gate([self._vol(only_in_s2=False, key="k")])
+        self.assertEqual(1, len(kept))
+
+    def test_scholar_check_files_a_gated_volume_as_a_non_paper(self):
+        sys.path.insert(0, os.path.join(ROOT, "scripts"))
+        import scholar_check as sc
+        t = "Proceedings of the Second BabyLM Workshop"
+        row = {"title": t, "venue": "", "citations": 0}
+        seen, in_gate, missing = sc.sort_rows([row], {}, {}, {sc.norm_title(t): t})
+        self.assertEqual([], in_gate)
+        self.assertEqual("proceedings volume", missing[0]["kind"])
+
+    def test_also_mine_keeps_one_anyway(self):
+        _, kept, _ = self._gate([self._vol()], {"also_mine": [self._vol()["title"]]})
+        self.assertEqual(1, len(kept))
+
+    def test_an_s2_paper_of_yours_titled_like_a_venue_is_kept(self):
+        """'Advances in ...' with a real-length list is a paper, not a volume."""
+        _, kept, _ = self._gate([self._vol(title="Advances in Model Merging",
+                                           authors=["A. B", "Leshem Choshen"])])
+        self.assertEqual(1, len(kept))
+
+    def test_a_paper_whose_title_starts_like_a_venue_but_has_an_arxiv_id_is_kept(self):
+        _, kept, _ = self._gate([self._vol(arxiv="2401.00001")])
+        self.assertEqual(1, len(kept))
+
+
+class TestACitationIsNotAuthorship(unittest.TestCase):
+    """S2 filled a record's author list from its reference list.
+
+    ': Disentangling Knowledge Gaps in Multilingual LLM Evaluation' had 155 "authors":
+    its own, then Llama 3's, MMLU's, Global MMLU's (you among them, cut to et al.),
+    BIG-bench's. The name check passed it and it reached the corpus with no year.
+    """
+
+    CFG = {"identity": {"name_variants": ["Leshem Choshen", "L. Choshen"]}}
+    MINE = ["Shivalika Singh", "Angelika Romanou", "Wei-Yin Ko", "Antoine Bosselut",
+            "Alice Oh", "Andre Martins", "Leshem Choshen", "Daphne Ippolito",
+            "Enzo Ferrante", "Sara Hooker"]
+
+    def _gate(self, papers):
+        sys.path.insert(0, os.path.join(ROOT, "scripts"))
+        import collect
+        d = tempfile.mkdtemp()
+        self.addCleanup(shutil.rmtree, d, True)
+        with mock.patch.object(collect, "BUILD", d):
+            kept, rejected = collect.authorship_gate(papers, self.CFG, {})
+        return collect, kept, rejected
+
+    def _mine(self):
+        return {"title": "Global MMLU", "key": "singh2024global", "arxiv": "2412.03304",
+                "authors": list(self.MINE)}
+
+    def _scraped(self, **kw):
+        filler = [f"Ref Author{i}" for i in range(60)]
+        run = ["Wei-Yin Ko", "Antoine Bosselut", "Alice Oh", "André F. T. Martins",
+               "Leshem Choshen", "Daphne Ippolito"]
+        return {"title": ": Disentangling Knowledge Gaps", "key": None, "arxiv": None,
+                "only_in_s2": True, "authors": filler[:30] + run + filler[30:], **kw}
+
+    def test_a_reference_list_naming_you_is_rejected_with_the_cited_paper(self):
+        c, kept, rejected = self._gate([self._mine(), self._scraped()])
+        self.assertEqual(["Global MMLU"], [p["title"] for p in kept])
+        self.assertIn("cites 'Global MMLU'", c.reject_confidence(rejected[0]))
+
+    def test_a_short_s2_record_by_the_same_group_is_kept(self):
+        """A call for papers by the findings paper's organizers repeats their order."""
+        cfp = {"title": "Call for papers", "key": None, "arxiv": None,
+               "only_in_s2": True, "authors": list(self.MINE)}
+        _, kept, _ = self._gate([self._mine(), cfp])
+        self.assertEqual(2, len(kept))
+
+    def test_a_record_with_a_doi_is_never_tested(self):
+        _, kept, _ = self._gate([self._mine(), self._scraped(doi="10.1/x")])
+        self.assertEqual(2, len(kept))
+
+    def test_an_alphabetical_consortium_paper_you_are_on_is_kept(self):
+        """Two alphabetical lists share an order by construction; a citation block is
+        contiguous in the cited paper, and your neighbours here are not."""
+        mine = {"title": "Alpha", "key": "a", "arxiv": "1", "authors": [
+            "Ann Abel", "Bo Baker", "Cy Cole", "Leshem Choshen", "Di Dorn", "Ed Eve"]}
+        big = sorted([f"Zed Person{i:03d}" for i in range(80)]
+                     + ["Ann Abel", "Bo Baker", "Cy Cole", "Leshem Choshen", "Di Dorn",
+                        "Ed Eve", "Bea Bach", "Cal Choi", "Dan Dahl"],
+                     key=lambda n: n.split()[-1])
+        rec = {"title": "Consortium", "key": None, "arxiv": None, "only_in_s2": True,
+               "authors": big}
+        _, kept, _ = self._gate([mine, rec])
+        self.assertEqual(2, len(kept))
+
+    def test_a_bibliography_record_is_never_tested(self):
+        _, kept, _ = self._gate([self._mine(), self._scraped(only_in_s2=False, key="k")])
+        self.assertEqual(2, len(kept))
+
+
+class TestBibtexIsExportedNeverAssembled(unittest.TestCase):
+    """An entry built from our fields asserted whatever an S2 record said, and an S2
+    author list is sometimes a scraped reference list. Entries come from a site's
+    export, checked against the paper, or not at all."""
+
+    V = ["Leshem Choshen"]
+    P = {"title": "Tiny Paper About Merging", "arxiv": "2401.00001", "doi": None,
+         "authors": ["Leshem Choshen"]}
+
+    def _common(self):
+        sys.path.insert(0, os.path.join(ROOT, "scripts"))
+        import common
+        d = tempfile.mkdtemp()
+        self.addCleanup(shutil.rmtree, d, True)
+        p = mock.patch.object(common, "BIBTEX_EXPORTS", os.path.join(d, "b.json"))
+        p.start()
+        self.addCleanup(p.stop)
+        return common
+
+    def _fetch(self, c, body):
+        with mock.patch.object(c, "get_status", return_value=(200, body.encode())):
+            return c.fetch_bibtex([dict(self.P)], self.V)
+
+    def test_without_an_export_the_slot_is_a_comment_not_an_entry(self):
+        c = self._common()
+        out = c.exported_bibtex(dict(self.P))
+        self.assertTrue(all(ln.startswith("%") for ln in out.splitlines()))
+        self.assertIn("10.48550/arXiv.2401.00001", out)
+
+    def test_the_bibliography_entry_wins(self):
+        c = self._common()
+        self.assertEqual("@x{k}", c.exported_bibtex({**self.P, "bibtex": "@x{k}"}))
+
+    def test_an_export_naming_you_with_the_title_is_used_verbatim(self):
+        c = self._common()
+        ent = "@misc{a, title={Tiny Paper About Merging}, author={Leshem Choshen}}"
+        self.assertEqual(1, self._fetch(c, ent)["fetched"])
+        self.assertEqual(ent, c.exported_bibtex(dict(self.P)))
+
+    def test_an_export_without_your_name_is_refused(self):
+        c = self._common()
+        ent = "@misc{a, title={Tiny Paper About Merging}, author={Someone Else}}"
+        self.assertEqual(1, self._fetch(c, ent)["refused"])
+        self.assertTrue(c.exported_bibtex(dict(self.P)).startswith("%"))
+
+    def test_an_export_of_another_title_is_refused(self):
+        c = self._common()
+        ent = "@misc{a, title={Something Unrelated Entirely}, author={Leshem Choshen}}"
+        self.assertEqual(1, self._fetch(c, ent)["refused"])
+
+
 class TestAQuietArxivDropsNobodyQuietly(unittest.TestCase):
     """The authorship gate drops a paper on one arXiv read, and filed the drop as checked.
 
@@ -2813,9 +2998,12 @@ class TestAStopgapCannotGoQuiet(unittest.TestCase):
             {"extra_openreview": ["A Statistical Framework for Game-Based AI Evaluation"]})
         self.assertIn("the bibliography does not have", out)
         self.assertIn("A Statistical Framework", out)
-        # Pasteable, or the reader has to reconstruct the entry from the site.
+        # Never an entry assembled from our fields; OpenReview challenges scripts, so the
+        # payload is the page whose BibTeX link carries OpenReview's own entry.
         self.assertIn("```bibtex", out)
-        self.assertIn("@inproceedings", out)
+        self.assertNotIn("@inproceedings", out)
+        self.assertIn("% Copy OpenReview's own entry from the page's BibTeX link: "
+                      "https://openreview.net/forum?id=1VWfIsRdZA", out)
         self.assertNotIn("redundant", out, "the line is still load-bearing")
 
     def test_the_line_is_reported_once_its_paper_arrives(self):

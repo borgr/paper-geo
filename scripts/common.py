@@ -1159,31 +1159,92 @@ def clean_bibtex(raw: str | None) -> str:
     return re.sub(r"\n\s*\n+", "\n", out).strip()
 
 
-def synth_bibtex(p: dict) -> str:
-    """Build a BibTeX entry for a paper that has none.
+BIBTEX_EXPORTS = os.path.join(BUILD, "bibtex_exports.json")
 
-    A paper only carries a `bibtex` field if it came from the bibliography, so anything
-    filtering on `p.get("bibtex")` silently drops the ones discovered on arXiv or Semantic
-    Scholar -- which have every field a citation needs and no entry text.
 
-    The citation key is derived, so it is not the key anyone already cites. That is why
-    `clean_bibtex` passes the bibliography's own text through untouched where there is some.
+def _export_sources(p: dict) -> list[tuple[str, str, str | None]]:
+    """(cache key, URL, Accept) for each site that exports this paper's BibTeX.
+
+    Publisher DOI first, since its entry names the venue; then arXiv's own export. The
+    DOI goes through doi.org content negotiation, which answers with the registrar's
+    entry (Crossref or DataCite) -- the record of the work, not anyone's guess at it.
     """
-    kind = {"inproceedings": "inproceedings", "article": "article",
-            "incollection": "incollection"}.get(p.get("type") or "", "article")
-    first = ((p.get("authors") or ["anon"])[0].split()[-1] or "anon").lower()
-    key = re.sub(r"[^a-z0-9]", "", first) + str(p.get("year") or "") + \
-        re.sub(r"[^a-z0-9]", "", (p.get("title") or "").split(" ")[0].lower())[:8]
-    rows = [("author", " and ".join(p.get("authors") or [])),
-            ("title", p.get("title") or ""),
-            ("year", str(p.get("year") or "")),
-            ("booktitle" if kind == "inproceedings" else "journal", p.get("venue") or ""),
-            ("doi", paper_doi(p) or ""),
-            ("url", p.get("url") or "")]
+    out = []
+    if p.get("doi"):
+        out.append((f"doi:{p['doi'].lower()}", f"https://doi.org/{p['doi']}",
+                    "application/x-bibtex; charset=utf-8"))
     if p.get("arxiv"):
-        rows += [("eprint", str(p["arxiv"])), ("archivePrefix", "arXiv")]
-    body = ",\n".join(f"  {k:<12} = {{{v}}}" for k, v in rows if v)
-    return f"@{kind}{{{key},\n{body}\n}}"
+        out.append((f"arxiv:{p['arxiv']}", f"https://arxiv.org/bibtex/{p['arxiv']}", None))
+    return out
+
+
+def fetch_bibtex(papers: list[dict], variants=None) -> dict[str, int]:
+    """Fetch and cache a site's BibTeX export for each paper the bibliography has none for.
+
+    The network half of `exported_bibtex`, run from a networked step so that every
+    reader of the cache stays offline. An export is kept only if it is an entry, its
+    title is the paper's, and its author list names you: a DOI or arXiv id attached to
+    the wrong record must not become an entry asserting you wrote it. Only successes are
+    cached, so a site that was down is asked again next run.
+    """
+    if variants is None:
+        variants = load_config()["identity"]["name_variants"]
+    cache = read_json(BIBTEX_EXPORTS, {})
+    counts = {"cached": 0, "fetched": 0, "refused": 0, "none": 0}
+    for p in papers:
+        if p.get("bibtex"):
+            continue
+        srcs = _export_sources(p)
+        if any(k in cache for k, _, _ in srcs):
+            counts["cached"] += 1
+            continue
+        for key, url, accept in srcs:
+            status, body = get_status(url, accept=accept, probe=True, retries=3)
+            text = body.decode("utf-8", "replace").strip() if status == 200 else ""
+            if not text.startswith("@"):
+                continue
+            ent = (parse_bibtex(text) or [{}])[0]
+            want = title_tokens(p.get("title"))
+            same = len(title_tokens(ent.get("title")) & want) >= 0.8 * max(1, len(want))
+            mine = any(name_match(a, variants) in ("exact", "near")
+                       for a in split_authors(ent.get("author")))
+            if same and mine:
+                cache[key] = text
+                counts["fetched"] += 1
+                break
+            counts["refused"] += 1
+        else:
+            counts["none"] += 1
+    write_json(BIBTEX_EXPORTS, cache, indent=1)
+    return counts
+
+
+def exported_bibtex(p: dict) -> str:
+    """The paper's BibTeX as a reliable source published it, or a comment saying none did.
+
+    The bibliography's own entry first; else the arXiv or DOI-registrar export that
+    `fetch_bibtex` cached. Nothing is assembled from our fields: those can come from a
+    Semantic Scholar record, whose author list is sometimes a scraped reference list,
+    and an entry built from one asserts in ORCID that you wrote someone else's paper.
+    The comment keeps the slot visible, so the work is added by its identifier instead.
+    Reads only the cache, so it is safe offline.
+    """
+    if p.get("bibtex"):
+        return p["bibtex"]
+    cache = read_json(BIBTEX_EXPORTS, {})
+    for key, _, _ in _export_sources(p):
+        if key in cache:
+            return cache[key]
+    ident = paper_doi(p)
+    lines = [f"% No BibTeX export found for {title_of(p)!r}: no arXiv or DOI export",
+             "% named you and matched the title. Nothing is synthesised."]
+    if "openreview.net/" in (p.get("url") or ""):
+        # OpenReview's API answers scripts with a bot challenge, so its own export is
+        # one click for a person and none for this code.
+        lines.append(f"% Copy OpenReview's own entry from the page's BibTeX link: {p['url']}")
+    else:
+        lines.append(f"% Add it by its identifier: {ident or 'none known'}")
+    return "\n".join(lines)
 
 
 def plural(n: int, one: str, many: str | None = None) -> str:
@@ -1278,6 +1339,14 @@ def read_yaml(path: str, default=None):
         return default
     with open(path, encoding="utf-8") as f:
         return yaml.safe_load(f)
+
+
+def read_json(path: str, default=None):
+    try:
+        with open(path, encoding="utf-8") as f:
+            return json.load(f)
+    except (OSError, ValueError):
+        return default
 
 
 def read_papers() -> list[dict]:

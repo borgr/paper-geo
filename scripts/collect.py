@@ -22,6 +22,7 @@ import re
 import subprocess
 import sys
 import time
+import unicodedata
 import xml.etree.ElementTree as ET
 from collections import Counter
 
@@ -29,7 +30,7 @@ import yaml
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 from common import (ARXIV_NS, BUILD, DATA, ROOT, arxiv_id, authors_truncated,  # noqa: E402
-                    clean_bibtex, clean_latex, get, get_json, get_status, is_preprint_venue,
+                    clean_bibtex, clean_latex, fetch_bibtex, get, get_json, get_status, is_preprint_venue,
                     load_config, name_match, norm_title, parse_bibtex, read_overrides, read_yaml,
                     replied, run_failures, short_venue, slugify, split_authors, write_json,
                     write_yaml)
@@ -927,6 +928,58 @@ def arxiv_authors(ax: str) -> list[str] | None:
             for a in e.findall("a:author", ARXIV_NS)]
 
 
+def name_key(a: str) -> tuple[str, str]:
+    """(first initial, surname), accents and middle names dropped: how a citation and a
+    record spell the same person differently ("André F. T. Martins", "Andre Martins")."""
+    t = unicodedata.normalize("NFKD", a or "").encode("ascii", "ignore").decode().lower()
+    w = re.findall(r"[a-z]+", t)
+    return (w[0][0], w[-1]) if w else ("", "")
+
+
+def cited_run(p: dict, variants, others: list[dict]) -> dict | None:
+    """The paper of yours whose author list surrounds your name here, if any.
+
+    Semantic Scholar sometimes fills a record's author list from its reference list:
+    the real authors, then every cited paper's authors in a row. Your name lands there
+    whenever the paper cites you, flanked by your coauthors on the cited paper and in
+    their order on it.
+
+    The test is built so that a real paper of yours is never what it catches, because a
+    missed paper is the error this repo least wants from a rule that drops:
+    - the block is contiguous: at least five consecutive names, you included, that sit
+      in consecutive positions in one of your sourced papers. Merely the same order is
+      not enough -- two alphabetical author lists share an order by construction, so a
+      large consortium paper would match one of your alphabetical ones;
+    - the record is over 50 names and at least twice the cited paper's list. A call for
+      papers by the findings paper's organizers repeats their block, but is not long;
+    - a record with an arXiv id or DOI is never tested: its list has an authority.
+    """
+    authors = p.get("authors") or []
+    if p.get("arxiv") or p.get("doi") or len(authors) <= 50:
+        return None
+    me = [i for i, a in enumerate(authors) if name_match(a, variants) in ("exact", "near")]
+    keys = [name_key(a) for a in authors]
+    for o in others:
+        if o is p or norm_title(o.get("title")) == norm_title(p.get("title")):
+            continue
+        olist = o.get("authors") or []
+        if len(authors) < 2 * len(olist):
+            continue
+        pos = {name_key(a): k for k, a in enumerate(olist)}
+        for i in me:
+            if keys[i] not in pos:
+                continue
+            lo = hi = i   # grow the block both ways while the cited order steps by one
+            while lo > 0 and keys[lo - 1] in pos and pos[keys[lo - 1]] == pos[keys[lo]] - 1:
+                lo -= 1
+            while (hi + 1 < len(keys) and keys[hi + 1] in pos
+                   and pos[keys[hi + 1]] == pos[keys[hi]] + 1):
+                hi += 1
+            if hi - lo + 1 >= 5:
+                return o
+    return None
+
+
 def authorship_gate(papers: list[dict], cfg: dict, ov: dict) -> list[dict]:
     """Keep only papers whose author list names you in some form. (kept, rejected)
 
@@ -941,11 +994,41 @@ def authorship_gate(papers: list[dict], cfg: dict, ov: dict) -> list[dict]:
     checked against arXiv first, and only on papers about to be dropped. A reject whose
     arXiv check did not answer carries `arxiv_silent`, so it is not filed as checked. To
     keep one regardless, record its title under `also_mine` in data/overrides.yaml.
+
+    A proceedings volume is not a paper, and the name check cannot judge one, so it is
+    set aside first. From Semantic Scholar it arrives with an author list scraped from its
+    pages (500 names, cited authors and junk tokens included), which contains your name
+    whenever a paper inside cites you. From the bibliography it is an editorship: an
+    `editor` field and no `author`, so the name check would file your own volume as
+    someone else's. Either way it is rejected as a volume. A venue-titled record from the
+    bibliography whose *author* list names you is kept, and so is any title under
+    `also_mine`.
+
+    A Semantic Scholar record whose author list is its reference list names you because
+    it cites you (`cited_run`). It is rejected too, with the cited paper named. Only
+    S2-only records are tested: a bibliography or arXiv list is not scraped.
     """
     variants = cfg["identity"]["name_variants"]
     keep_norm = {norm_title(t) for t in (ov.get("also_mine") or [])}
     kept, rejected, silent = [], [], set()
+    sourced = [p for p in papers if not p.get("only_in_s2")]
     for p in papers:
+        if p.get("only_in_s2") and norm_title(p.get("title")) not in keep_norm:
+            cited = cited_run(p, variants, sourced)
+            if cited:
+                p["cites_not_authors"] = cited.get("title")
+                rejected.append(p)
+                continue
+        # From S2 only with a scraped-length list (the volumes had 442-500): a real paper
+        # of yours titled "Advances in ..." with no arXiv id must not fall to the title.
+        if (title_is_venue(p) and norm_title(p.get("title")) not in keep_norm
+                and ((p.get("only_in_s2") and len(p.get("authors") or []) > 50)
+                     or not p.get("only_in_s2") and not any(
+                    name_match(a, variants) in ("exact", "near")
+                    for a in p.get("authors") or []))):
+            p["volume_not_paper"] = True
+            rejected.append(p)
+            continue
         authors = p.get("authors") or []
         marks = {name_match(a, variants) for a in authors}
         # `and others` in the source is not evidence of absence, and neither is a
@@ -1016,6 +1099,12 @@ def reject_confidence(p: dict) -> str:
     on no evidence about who wrote it -- which is the exact shape that lost MindGames.
     An arXiv id that did not answer is the same shape, and reads as checked without this.
     """
+    if p.get("cites_not_authors"):
+        return ("checked: the S2 author list is the reference list; your name is there "
+                f"because it cites {p['cites_not_authors'][:60]!r}")
+    if p.get("volume_not_paper"):
+        return ("checked: a proceedings volume, not a paper -- an editorship at most, "
+                "and an S2 author list for one is scraped from the volume's pages")
     if p.get("arxiv_silent"):
         return "unverified: arXiv did not answer, so its full author list was never read"
     if corporate_authors(p.get("authors") or []) and not p.get("arxiv"):
@@ -1051,15 +1140,23 @@ def title_diffs(papers: list[dict]) -> list[dict]:
     return out
 
 
+# The documented Scholar/S2 failure mode: a venue name where a paper title should be.
+# Shared by `flag_problems` (annotate) and `authorship_gate` (reject S2-only volumes).
+VENUE_WORDS = ("journal of", "proceedings of", "transactions on",
+               "conference on", "advances in")
+
+
+def title_is_venue(p: dict) -> bool:
+    """The title names a venue, and no arXiv id says it is a paper anyway."""
+    t = (p.get("title") or "").lower()
+    return any(t.startswith(w) for w in VENUE_WORDS) and not p.get("arxiv")
+
+
 def flag_problems(papers: list[dict]) -> None:
     """Flag records that look like metadata damage rather than real papers."""
-    # The documented Scholar/S2 failure mode: a venue name extracted as a title.
-    VENUE_WORDS = ("journal of", "proceedings of", "transactions on",
-                   "conference on", "advances in")
     for p in papers:
-        t = (p.get("title") or "").lower()
         problems = []
-        if any(t.startswith(w) for w in VENUE_WORDS) and not p.get("arxiv"):
+        if title_is_venue(p):
             problems.append("title looks like a venue name, not a paper title")
         if not p.get("year"):
             problems.append("no year")
@@ -1149,8 +1246,12 @@ def from_sources(cfg: dict, args) -> list[dict]:
         # disagree about why a paper was dropped.
         blind = [p for p in not_mine
                  if reject_confidence(p).startswith("unverified")]
-        print(f"  authorship: {len(not_mine)} records have no form of your name "
-              f"and were excluded -- review build/not_mine.json", file=sys.stderr)
+        vols = sum(1 for p in not_mine if p.get("volume_not_paper"))
+        cites = sum(1 for p in not_mine if p.get("cites_not_authors"))
+        print(f"  authorship: {len(not_mine) - vols - cites} records have no form of "
+              f"your name, {vols} are proceedings volumes, not papers, and {cites} name "
+              f"you only by citing you; all excluded -- "
+              f"review build/not_mine.json", file=sys.stderr)
         for p in blind:
             print(f"    unverified drop: {p.get('title', '')[:56]!r} -- "
                   f"{reject_confidence(p).split(': ', 1)[1]}", file=sys.stderr)
@@ -1341,6 +1442,15 @@ def main() -> None:
               f"`update.py --step ownership`)", file=sys.stderr)
 
     write_yaml(out, {"generated_by": "scripts/collect.py", "papers": papers})
+
+    if not args.offline:
+        # Every BibTeX this repo hands out comes from a site's export, never from our
+        # fields (`exported_bibtex`); this is the one networked place that fetches them.
+        n = fetch_bibtex(papers, cfg["identity"]["name_variants"])
+        print(f"  bibtex exports: {n['fetched']} fetched, {n['cached']} cached, "
+              f"{n['refused']} refused (wrong title or no form of your name), "
+              f"{n['none']} with no export -- those get a comment, not an entry",
+              file=sys.stderr)
 
     print_totals(out, papers, args, tdiffs)
 

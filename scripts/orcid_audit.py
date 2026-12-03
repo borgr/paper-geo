@@ -18,7 +18,7 @@ import time
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 from common import (BUILD, TASKS, clipped, declined, norm_title, org_name, paper_doi,  # noqa: E402
-                    plural, replied, synth_bibtex, title_of, title_tokens, write_task)
+                    plural, replied, exported_bibtex, title_of, title_tokens, write_task)
 def _org_match(a: str, b: str) -> bool:
     """Loose organisation-name match.
 
@@ -303,7 +303,7 @@ def orcid_missing_files(missing: list[dict], orcid: str) -> list[str]:
                "nothing to group them on. Add them last, or leave them out — a work with no",
                "DOI and no arXiv id is also a work nothing downstream can resolve.", ""]
     md += ["", "Then re-run the audit: the *ORCID holds your papers* row is the check.", ""]
-    bib = [(p.get("bibtex") or synth_bibtex(p)).strip() for p in missing]
+    bib = [exported_bibtex(p).strip() for p in missing]
     out = []
     for name, body in (("orcid_missing.md", "\n".join(md) + "\n"),
                        ("orcid_missing.bib", "\n\n".join(bib) + "\n" if bib else "")):

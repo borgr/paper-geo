@@ -157,6 +157,34 @@ repos:
     confidence: high
   kind: website
   write_links_block: false
+- repo: borgr/bsf-review
+  description: Review and writing kit for grant proposals, with a U.S.-Israel BSF guide, templates and
+    a format checker.
+  topics:
+  - grant-proposals
+  - grant-writing
+  - latex-template
+  - peer-review
+  - research-funding
+  homepage: null
+  write_citation_cff: false
+  write_links_block: false
+  skip: false
+  reviewed: false
+  llm_proposal:
+    description: Review and writing kit for grant proposals, with a U.S.-Israel BSF guide, templates and
+      a format checker.
+    topics:
+    - grant-writing
+    - grant-proposals
+    - research-funding
+    - peer-review
+    - latex-template
+    generic_gloss: U.S.-Israel Binational Science Foundation grant proposal review
+    kind: guide
+    confidence: high
+  kind: guide
+  generic_gloss: U.S.-Israel Binational Science Foundation grant proposal review
 - repo: borgr/C-course
   paper_slug: null
   description: Teaching materials for an introductory C programming course.
@@ -244,6 +272,28 @@ repos:
     kind: tool
     confidence: high
   kind: tool
+- repo: borgr/ColPret
+  description: Data and fitting code for estimating language-model scaling laws from many training runs.
+  topics:
+  - language-models
+  - pretraining
+  - scaling-laws
+  homepage: null
+  write_citation_cff: false
+  write_links_block: false
+  skip: false
+  reviewed: false
+  llm_proposal:
+    description: Data and fitting code for estimating language-model scaling laws from many training runs.
+    topics:
+    - scaling-laws
+    - language-models
+    - pretraining
+    generic_gloss: scaling law estimation
+    kind: tool
+    confidence: medium
+  kind: tool
+  generic_gloss: scaling law estimation
 - repo: borgr/DORA
   paper_slug: dora-the-explorer-directed-outreaching-reinforcement-action
   description: Directed exploration in reinforcement learning via E-values; supplementary code for the

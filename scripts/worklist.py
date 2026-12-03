@@ -12,7 +12,7 @@ import re
 import textwrap
 
 from common import (DATA, ROOT, clean_latex, clipped, has_live_sidecar, is_preprint_venue, norm_title,
-                    plural, read_overrides, read_yaml, sidecar_versions, synth_bibtex,
+                    plural, read_overrides, read_yaml, sidecar_versions, exported_bibtex,
                     title_of)
 from sweep_github import ZENODO_KINDS
 
@@ -537,13 +537,13 @@ def _absent_upstream(papers: list[dict], edit: str) -> list[str]:
     if edit.startswith("https://github.com/"):
         L += [f"Edit the bibliography here: <{edit}>", ""]
     for p in pend[:5]:
-        # Synthesised from the fetched record, which is why the citation key is not one to
-        # keep: the bibliography assigns keys, and the reason these records carry no
+        # arXiv's or the DOI registrar's export, whose citation key is not one to keep:
+        # the bibliography assigns keys, and the reason these records carry no
         # `bibtex` of their own is that an invented key competing with the published one
         # is the split this project exists to avoid. Paste the fields, not the key.
         L += [f"- [ ] **{clipped(title_of(p), 66)}** — "
               f"`{p['_override']}`, {p.get('citations') or 0} cites", "",
-              "  ```bibtex", *(f"  {ln}" for ln in synth_bibtex(p).splitlines()),
+              "  ```bibtex", *(f"  {ln}" for ln in exported_bibtex(p).splitlines()),
               "  ```", ""]
     if len(pend) > 5:
         L += [f"- … and {len(pend) - 5} more, listed in `data/overrides.yaml`", ""]
@@ -664,7 +664,7 @@ def orcid_missing_items(slugs: list[str], by_slug: dict) -> list[str]:
         out += [f"- [ ] **{clipped(p.get('title') or p['slug'], 66)}** — "
                 f"{p.get('citations') or 0} cites — what the file will add:", "",
                 "  ```bibtex",
-                *(f"  {ln}" for ln in (p.get("bibtex") or synth_bibtex(p)).strip().splitlines()),
+                *(f"  {ln}" for ln in exported_bibtex(p).strip().splitlines()),
                 "  ```", ""]
     return out
 

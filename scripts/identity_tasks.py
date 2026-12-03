@@ -36,7 +36,7 @@ import yaml
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 from common import (DATA, TASKS, WD_IDENTIFIERS, clean_latex, is_preprint_venue,  # noqa: E402
                     load_config, org_name, paper_doi, parse_bibtex, read_papers, read_yaml,
-                    synth_bibtex, title_of, write_task)
+                    exported_bibtex, title_of, write_task)
 
 # Verified against wbsearchentities.
 P = {"instance_of": "P31", "occupation": "P106", "employer": "P108",
@@ -115,9 +115,9 @@ def orcid_files(cfg, papers) -> tuple[str, str, int]:
     # Every paper, not only the ones with entry text. A paper discovered on arXiv or
     # Semantic Scholar has no `bibtex` field, and filtering on that field is how 16 of
     # them -- including one with 112 citations -- were quietly left out of this file and
-    # therefore out of the ORCID record. `synth_bibtex` builds the entry from the fields
-    # we do have; the audit's "ORCID holds your papers" row is what caught the gap.
-    prepared = [(p, _with_doi_field((p.get("bibtex") or synth_bibtex(p)).strip(),
+    # therefore out of the ORCID record. `exported_bibtex` gives arXiv's or the DOI
+    # registrar's own entry for those, never one assembled from our fields; the audit's "ORCID holds your papers" row is what caught the gap.
+    prepared = [(p, _with_doi_field(exported_bibtex(p).strip(),
                                     paper_doi(p) or "")) for p in papers]
     prepared.sort(key=lambda t: -(t[0].get("citations") or 0))
     with_doi = [t for t in prepared if _HAS_DOI.search(t[1])]

@@ -48,9 +48,9 @@ import xml.etree.ElementTree as ET
 from collections import Counter
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
-from common import (ARXIV_NS, BUILD, ROOT, TASKS, declined, get, get_json,  # noqa: E402
-                    load_config, norm_title, note_fetch, read_papers, synth_bibtex, title_of,
-                    write_json, write_task)
+from common import (ARXIV_NS, BUILD, ROOT, TASKS, declined, exported_bibtex,  # noqa: E402
+                    fetch_bibtex, get, get_json, load_config, norm_title, note_fetch,
+                    read_papers, title_of, write_json, write_task)
 
 
 # Scholar answers the paper-geo User-Agent with a consent interstitial and no rows.
@@ -759,7 +759,8 @@ def bib_payload(rows: list[dict], bib_url: str, mine: list[dict] | None,
                      f"[doi:{rec['doi']}]({rec['url']})" if rec.get("doi")
                      else f"[the record]({rec['url']})")
             out.append(f"- resolved: {where}, {len(rec['authors'])} authors\n")
-            out.append("```bibtex\n" + synth_bibtex(rec) + "\n```\n")
+            fetch_bibtex([rec])
+            out.append("```bibtex\n" + exported_bibtex(rec) + "\n```\n")
         else:
             # Naming the indexes is the point: "not found" and "not asked" are
             # different facts, and only one of them is worth acting on.
@@ -840,7 +841,10 @@ def sort_rows(rows: list, mine: dict, slug: dict,
         if hit := find(n, mine):
             seen.add(norm_title(hit))
             r["slug"] = slug.get(norm_title(hit))
-        elif find(n, gated):
+        elif find(n, gated) and not not_paper(r):
+            # A volume the gate set aside is a non-paper, not a gate error: listing an
+            # editorship under "a bug, or a wrong Scholar row" asks the author to
+            # `also_mine` the one record that must never enter the corpus.
             in_gate.append(r)
         else:
             r["kind"] = not_paper(r) or "paper"
